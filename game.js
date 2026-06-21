@@ -388,19 +388,22 @@ function updateAI(kart, dt, track, allKarts) {
 
   // --- 3) Évitement des autres karts proches devant ---
   let avoidSteer = 0;
+  let veryClose = false;
   if (allKarts) {
     for (const other of allKarts) {
       if (other === kart) continue;
       const ddx = other.x - kart.x, ddy = other.y - kart.y;
-      const dist = Math.hypot(ddx, ddy);
-      if (dist < 70 && dist > 1) {
+      const d = Math.hypot(ddx, ddy);
+      if (d < 80 && d > 1) {
+        if (d < 45) veryClose = true;
         // est-ce que l'autre kart est globalement devant nous ?
         const relAngle = Math.atan2(ddy, ddx) - kart.angle;
         const aheadness = Math.cos(relAngle);
-        if (aheadness > 0.3) {
-          // pousse la cible vers le côté opposé pour le dépasser
-          const side = Math.sin(relAngle) > 0 ? -1 : 1;
-          avoidSteer += side * (1 - dist / 70) * 0.8;
+        if (aheadness > 0.1) {
+          // pousse la cible vers le côté opposé pour le dépasser — effet
+          // renforcé pour garantir un vrai dégagement plutôt qu'un blocage
+          const side = Math.sin(relAngle) >= 0 ? -1 : 1;
+          avoidSteer += side * (1 - d / 80) * 1.6;
         }
       }
     }
@@ -418,9 +421,12 @@ function updateAI(kart, dt, track, allKarts) {
   // Plus le virage à venir est serré et plus on va vite, plus on freine
   // tôt — exactement ce qui distingue un pilote "intelligent" d'un kart
   // qui fonce tout droit et corrige au dernier moment.
+  // Règle de sécurité : si un autre kart est tout proche, on ne freine
+  // JAMAIS (sinon deux karts collés se figent en se gênant l'un l'autre
+  // sans jamais réussir à se dégager).
   const brakeThreshold = 0.45; // à partir de quelle sévérité on commence à freiner
-  const shouldBrake = curveSeverity > brakeThreshold && speedRatio > (1 - curveSeverity * 0.6);
-  const shouldEaseOff = curveSeverity > 0.25 && !shouldBrake;
+  const shouldBrake = !veryClose && curveSeverity > brakeThreshold && speedRatio > (1 - curveSeverity * 0.6);
+  const shouldEaseOff = !veryClose && curveSeverity > 0.25 && !shouldBrake;
 
   // --- 5) Rythme individuel résiduel (petites variations de relance) ---
   if (kart._rhythmTimer === undefined) {
@@ -438,9 +444,11 @@ function updateAI(kart, dt, track, allKarts) {
     }
   }
   const inSharpTurn = Math.abs(steer) > 0.6;
-  const microEase = kart._rhythmPhase === 'ease' && !inSharpTurn && !shouldBrake;
+  const microEase = !veryClose && kart._rhythmPhase === 'ease' && !inSharpTurn && !shouldBrake;
 
-  const gasOn = !shouldBrake && !microEase;
+  // Quand on est collé à un autre kart, on remet du gaz pour se dégager
+  // au lieu de risquer de rester figé sur place.
+  const gasOn = veryClose || (!shouldBrake && !microEase);
   const input = { gas: gasOn, brake: shouldBrake, steer: steer * kart.aiSkill };
   updateKartPhysics(kart, input, dt, track);
 
