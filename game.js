@@ -51,6 +51,56 @@ function buildFigure(cx, cy, points = 96) {
   return pts;
 }
 
+// Construit une piste lisse à partir d'une liste de "points clés" (virages),
+// en interpolant des points intermédiaires entre chaque paire consécutive
+// avec une spline de Catmull-Rom — ça donne des courbes fluides plutôt que
+// des angles brusques, même avec un tracé complexe à beaucoup de virages.
+function buildFromKeyPoints(keyPoints, segmentsPerLeg = 14) {
+  const n = keyPoints.length;
+  const pts = [];
+  const get = (i) => keyPoints[((i % n) + n) % n];
+  for (let i = 0; i < n; i++) {
+    const p0 = get(i - 1), p1 = get(i), p2 = get(i + 1), p3 = get(i + 2);
+    for (let s = 0; s < segmentsPerLeg; s++) {
+      const t = s / segmentsPerLeg;
+      const t2 = t * t, t3 = t2 * t;
+      // Catmull-Rom standard
+      const x = 0.5 * (
+        (2 * p1.x) + (-p0.x + p2.x) * t +
+        (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+        (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3
+      );
+      const y = 0.5 * (
+        (2 * p1.y) + (-p0.y + p2.y) * t +
+        (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+        (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3
+      );
+      pts.push({ x, y });
+    }
+  }
+  return pts;
+}
+
+// Circuit "Grand Prix Pralines" — tracé complexe à 14 virages nommés :
+// grande courbe rapide, épingles serrées, chicane en S, longue ligne droite.
+// Sert aussi à valider qu'on a bien dépassé la barre des 10 virages demandée.
+const PRALINE_KEYPOINTS = [
+  { x: 0,     y: -900  }, // 1  - ligne de départ, sortie en courbe rapide
+  { x: 700,  y: -950  }, // 2  - grand virage rapide vers la droite
+  { x: 1250, y: -650  }, // 3  - enchaînement
+  { x: 1350, y: -150  }, // 4  - épingle serrée à droite
+  { x: 1000, y: 150   }, // 5  - sortie d'épingle
+  { x: 1150, y: 600   }, // 6  - chicane gauche
+  { x: 800,  y: 850   }, // 7  - chicane droite
+  { x: 350,  y: 700   }, // 8  - courbe en S
+  { x: 100,  y: 1050  }, // 9  - épingle large
+  { x: -400, y: 1100  }, // 10 - longue courbe extérieure
+  { x: -900, y: 800   }, // 11 - enchaînement rapide
+  { x: -1300,y: 300   }, // 12 - épingle serrée à gauche (zone raccourci visuel)
+  { x: -1100,y: -250  }, // 13 - remontée
+  { x: -600, y: -700  }, // 14 - dernière courbe avant la ligne droite de retour
+];
+
 const TRACKS = [
   {
     id: 'sucrerie',
@@ -67,6 +117,14 @@ const TRACKS = [
     width: 230,
     path: buildFigure(0, 0),
     deco: 'lollipop',
+  },
+  {
+    id: 'pralines',
+    name: 'Grand Prix Pralines',
+    diff: 'Expert',
+    width: 200,
+    path: buildFromKeyPoints(PRALINE_KEYPOINTS),
+    deco: 'mixed',
   },
 ];
 
@@ -284,15 +342,69 @@ function updateKartPhysics(kart, input, dt, track) {
 }
 
 // ============================================================
-// IA DES RIVAUX
+// IA DES RIVAUX — version avancée
+// Anticipe la courbure de la piste pour freiner avant les virages
+// serrés (au lieu de les découvrir au dernier moment), choisit une
+// trajectoire de corde plutôt que de suivre bêtement le centre, et
+// évite les autres karts pour ne pas leur foncer dedans.
 // ============================================================
-function updateAI(kart, dt, track) {
-  const lookAhead = 140 + kart.speed * 0.25;
+function updateAI(kart, dt, track, allKarts) {
+  const speedRatio = Math.max(0.15, kart.speed / MAX_SPEED);
+
+  // --- 1) Anticipation de la courbure à venir ---
+  // On regarde 3 points à différentes distances devant le kart pour
+  // estimer si la piste va beaucoup tourner bientôt (virage serré).
+  const nearDist = 90 + kart.speed * 0.18;
+  const midDist = 220 + kart.speed * 0.45;
+  const farDist = 420 + kart.speed * 0.85;
+
+  const pNear = pointAtProgress(track, kart.progress + nearDist);
+  const pMid = pointAtProgress(track, kart.progress + midDist);
+  const pFar = pointAtProgress(track, kart.progress + farDist);
+
+  // Angle entre la direction "proche" et la direction "lointaine" :
+  // plus c'est grand, plus le virage à venir est serré.
+  const angNear = Math.atan2(pMid.y - pNear.y, pMid.x - pNear.x);
+  const angFar = Math.atan2(pFar.y - pMid.y, pFar.x - pMid.x);
+  let curveAhead = angFar - angNear;
+  while (curveAhead > Math.PI) curveAhead -= Math.PI * 2;
+  while (curveAhead < -Math.PI) curveAhead += Math.PI * 2;
+  const curveSeverity = Math.min(1, Math.abs(curveAhead) / 1.4); // 0 = ligne droite, 1 = épingle
+
+  // --- 2) Choix de trajectoire (corde) ---
+  // En virage, l'IA vise légèrement à l'intérieur de la courbe plutôt
+  // que le centre exact de la piste, ce qui raccourcit sa trajectoire
+  // — un comportement de pilotage nettement plus crédible.
+  const lookAhead = 150 + kart.speed * 0.3;
   const target = pointAtProgress(track, kart.progress + lookAhead);
-  // léger slalom pour varier les trajectoires
-  const wobble = Math.sin(kart.progress * 0.01 + kart.aiSkill * 10) * (track.width * 0.18);
+  const cordeBias = Math.sign(curveAhead) * curveSeverity * (track.width * 0.32);
+  target.x += target.nx * cordeBias;
+  target.y += target.ny * cordeBias;
+
+  // léger bruit individuel pour que tous les rivaux ne soient pas des clones
+  const wobble = Math.sin(kart.progress * 0.008 + kart.aiSkill * 12) * (track.width * 0.06);
   target.x += target.nx * wobble;
   target.y += target.ny * wobble;
+
+  // --- 3) Évitement des autres karts proches devant ---
+  let avoidSteer = 0;
+  if (allKarts) {
+    for (const other of allKarts) {
+      if (other === kart) continue;
+      const ddx = other.x - kart.x, ddy = other.y - kart.y;
+      const dist = Math.hypot(ddx, ddy);
+      if (dist < 70 && dist > 1) {
+        // est-ce que l'autre kart est globalement devant nous ?
+        const relAngle = Math.atan2(ddy, ddx) - kart.angle;
+        const aheadness = Math.cos(relAngle);
+        if (aheadness > 0.3) {
+          // pousse la cible vers le côté opposé pour le dépasser
+          const side = Math.sin(relAngle) > 0 ? -1 : 1;
+          avoidSteer += side * (1 - dist / 70) * 0.8;
+        }
+      }
+    }
+  }
 
   const dx = target.x - kart.x, dy = target.y - kart.y;
   const desiredAngle = Math.atan2(dy, dx);
@@ -300,9 +412,40 @@ function updateAI(kart, dt, track) {
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
 
-  const steer = Math.max(-1, Math.min(1, diff * 2));
-  const input = { gas: true, brake: false, steer: steer * kart.aiSkill };
+  const steer = Math.max(-1, Math.min(1, diff * 2 + avoidSteer));
+
+  // --- 4) Freinage anticipé avant les virages serrés ---
+  // Plus le virage à venir est serré et plus on va vite, plus on freine
+  // tôt — exactement ce qui distingue un pilote "intelligent" d'un kart
+  // qui fonce tout droit et corrige au dernier moment.
+  const brakeThreshold = 0.45; // à partir de quelle sévérité on commence à freiner
+  const shouldBrake = curveSeverity > brakeThreshold && speedRatio > (1 - curveSeverity * 0.6);
+  const shouldEaseOff = curveSeverity > 0.25 && !shouldBrake;
+
+  // --- 5) Rythme individuel résiduel (petites variations de relance) ---
+  if (kart._rhythmTimer === undefined) {
+    kart._rhythmTimer = Math.random() * 4;
+    kart._rhythmPhase = 'gas';
+  }
+  kart._rhythmTimer -= dt;
+  if (kart._rhythmTimer <= 0) {
+    if (kart._rhythmPhase === 'gas') {
+      kart._rhythmPhase = 'ease';
+      kart._rhythmTimer = 0.3 + Math.random() * 0.4;
+    } else {
+      kart._rhythmPhase = 'gas';
+      kart._rhythmTimer = 2.5 + Math.random() * 3;
+    }
+  }
+  const inSharpTurn = Math.abs(steer) > 0.6;
+  const microEase = kart._rhythmPhase === 'ease' && !inSharpTurn && !shouldBrake;
+
+  const gasOn = !shouldBrake && !microEase;
+  const input = { gas: gasOn, brake: shouldBrake, steer: steer * kart.aiSkill };
   updateKartPhysics(kart, input, dt, track);
+
+  // petit ralenti supplémentaire en sortie de freinage si le virage est très serré
+  if (shouldEaseOff) kart.speed *= (1 - 0.15 * curveSeverity * dt * 3);
 }
 
 // ============================================================
@@ -361,9 +504,10 @@ function stepRace(dt) {
     checkLap(player);
   }
 
+  const allKarts = [state.player, ...state.rivals];
   for (const rival of state.rivals) {
     if (!rival.finished) {
-      updateAI(rival, dt, state.track);
+      updateAI(rival, dt, state.track, allKarts);
       checkCandyPickup(rival);
       checkLap(rival);
     }
@@ -762,7 +906,7 @@ function startCountdown() {
     } else {
       clearInterval(iv);
       el.style.display = 'none';
-      state.screen = 'race';
+      showScreen('race');
     }
   }, 800);
 }
