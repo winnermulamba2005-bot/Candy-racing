@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Candy Grand Prix</title>
+<meta name="description" content="Course de bonbons façon Formule 1 sur une piste en chocolat">
+<meta name="theme-color" content="#2b1810">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root{
+    --choco-dark:#2b1810;
+    --choco-mid:#4a2c1c;
+    --caramel:#c9762a;
+    --candy-pink:#ff5d8f;
+    --candy-mint:#3ee6c4;
+    --candy-yellow:#ffd23f;
+    --cream:#fff3e0;
+    --font-display:'Candy Display', 'Baloo 2', system-ui, sans-serif;
+    --font-body:'Nunito', system-ui, sans-serif;
+  }
+
+  @font-face {
+    font-family:'Baloo 2';
+    src:local('Baloo 2');
+  }
+
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0; padding:0; width:100%; height:100%; overflow:hidden;
+    background:var(--choco-dark);
+    font-family:var(--font-body);
+    color:var(--cream);
+    touch-action:none;
+    user-select:none;
+  }
+
+  #gameCanvas{
+    position:absolute; inset:0;
+    width:100%; height:100%;
+    display:block;
+    image-rendering:auto;
+  }
+
+  /* ---------- Écran titre ---------- */
+  .screen{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+    background:
+      radial-gradient(circle at 30% 20%, rgba(255,93,143,0.15), transparent 50%),
+      radial-gradient(circle at 80% 80%, rgba(62,230,196,0.12), transparent 50%),
+      linear-gradient(160deg, var(--choco-dark) 0%, #1a0f0a 100%);
+    z-index:10;
+    padding:24px;
+    padding-top:max(24px, 6vh);
+    text-align:center;
+    gap:18px;
+    overflow-y:auto;
+    touch-action:pan-y;
+    -webkit-overflow-scrolling:touch;
+  }
+
+  .logo-wrap{ position:relative; }
+
+  .title{
+    font-family:'Baloo 2', system-ui, sans-serif;
+    font-weight:800;
+    font-size:clamp(2.6rem, 11vw, 5rem);
+    line-height:0.95;
+    margin:0;
+    letter-spacing:-0.01em;
+    background:linear-gradient(180deg, #ffe89a 0%, var(--candy-yellow) 35%, var(--candy-pink) 100%);
+    -webkit-background-clip:text;
+    background-clip:text;
+    color:transparent;
+    text-shadow:0 6px 0 rgba(43,24,16,0.5);
+    filter:drop-shadow(0 2px 0 #7a3b13);
+  }
+  .title small{
+    display:block;
+    font-size:0.34em;
+    letter-spacing:0.3em;
+    color:var(--candy-mint);
+    -webkit-text-fill-color:var(--candy-mint);
+    margin-top:6px;
+    text-shadow:none;
+  }
+
+  .lollipop-spin{
+    width:54px; height:54px;
+    position:absolute;
+    top:-30px; right:-10px;
+    animation:spin 3.5s linear infinite;
+  }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+
+  .tagline{
+    color:#e8c9a8;
+    font-size:0.95rem;
+    max-width:380px;
+    line-height:1.5;
+    margin:0;
+  }
+
+  .menu-card{
+    background:rgba(255,243,224,0.06);
+    border:2px solid rgba(255,210,150,0.18);
+    border-radius:20px;
+    padding:18px;
+    width:min(360px, 88vw);
+    backdrop-filter:blur(6px);
+  }
+
+  .select-row{
+    display:flex; align-items:center; justify-content:space-between;
+    gap:10px; margin-bottom:14px;
+  }
+  .select-row .label{
+    font-size:0.7rem; letter-spacing:0.08em; text-transform:uppercase;
+    color:#e8c9a8; font-weight:700;
+  }
+  .swatches{ display:flex; gap:8px; }
+  .swatch{
+    width:34px; height:34px; border-radius:50%;
+    border:3px solid transparent;
+    cursor:pointer;
+    transition:transform .15s ease, border-color .15s ease;
+  }
+  .swatch.active{ border-color:#fff; transform:scale(1.12); }
+
+  .track-row{ display:flex; flex-direction:column; gap:8px; margin-bottom:16px; }
+  .track-btn{
+    display:flex; justify-content:space-between; align-items:center;
+    background:rgba(0,0,0,0.25);
+    border:2px solid rgba(255,210,150,0.15);
+    border-radius:12px;
+    padding:10px 14px;
+    color:var(--cream);
+    font-family:var(--font-body);
+    font-weight:700;
+    font-size:0.85rem;
+    cursor:pointer;
+    transition:all .15s ease;
+  }
+  .track-btn.active{
+    border-color:var(--candy-yellow);
+    background:rgba(255,210,63,0.12);
+  }
+  .track-btn span.diff{
+    font-size:0.7rem; font-weight:600; opacity:0.7;
+  }
+
+  .play-btn{
+    width:100%;
+    border:none;
+    border-radius:14px;
+    padding:16px;
+    font-family:'Baloo 2', system-ui, sans-serif;
+    font-weight:800;
+    font-size:1.2rem;
+    color:#3a1700;
+    background:linear-gradient(180deg, var(--candy-yellow), #ffb13f);
+    box-shadow:0 6px 0 #c97f0e, 0 8px 16px rgba(0,0,0,0.35);
+    cursor:pointer;
+    letter-spacing:0.02em;
+    transition:transform .08s ease;
+  }
+  .play-btn:active{ transform:translateY(4px); box-shadow:0 2px 0 #c97f0e; }
+
+  .hint-row{
+    margin-top:10px;
+    font-size:0.72rem;
+    color:#c9a886;
+    display:flex;
+    gap:14px;
+    justify-content:center;
+  }
+
+  /* ---------- HUD ---------- */
+  #hud{
+    position:absolute; inset:0;
+    pointer-events:none;
+    z-index:5;
+    display:none;
+  }
+  .hud-top{
+    position:absolute; top:0; left:0; right:0;
+    display:flex; justify-content:space-between; align-items:flex-start;
+    padding:max(12px, env(safe-area-inset-top)) 16px 0;
+  }
+  .pill{
+    background:rgba(43,24,16,0.55);
+    border:1.5px solid rgba(255,210,150,0.25);
+    border-radius:12px;
+    padding:8px 14px;
+    backdrop-filter:blur(4px);
+    font-family:'Baloo 2', system-ui, sans-serif;
+  }
+  .pill .v{ font-size:1.3rem; font-weight:800; color:var(--candy-yellow); line-height:1; }
+  .pill .l{ font-size:0.6rem; letter-spacing:0.08em; text-transform:uppercase; color:#e8c9a8; }
+
+  #speedo{
+    position:absolute; bottom:max(18px, env(safe-area-inset-bottom)); left:50%;
+    transform:translateX(-50%);
+    text-align:center;
+  }
+  #speedo .v{ font-size:2.2rem; }
+
+  .countdown{
+    position:absolute; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Baloo 2', system-ui, sans-serif;
+    font-size:7rem; font-weight:800;
+    color:var(--candy-yellow);
+    text-shadow:0 0 40px rgba(255,210,63,0.6), 0 6px 0 #7a3b13;
+    z-index:8;
+    pointer-events:none;
+  }
+
+  /* ---------- Contrôles tactiles ---------- */
+  #touchControls{
+    position:absolute; inset:0;
+    z-index:6;
+    display:none;
+    pointer-events:none;
+  }
+  .touch-zone{
+    position:absolute;
+    bottom:max(20px, env(safe-area-inset-bottom));
+    width:90px; height:90px;
+    border-radius:50%;
+    background:rgba(255,243,224,0.08);
+    border:2px solid rgba(255,243,224,0.25);
+    display:flex; align-items:center; justify-content:center;
+    pointer-events:auto;
+    font-size:2rem;
+    color:rgba(255,243,224,0.8);
+  }
+  .touch-zone:active, .touch-zone.pressed{
+    background:rgba(255,210,63,0.25);
+    border-color:var(--candy-yellow);
+  }
+  #leftBtn{ left:24px; }
+  #rightBtn{ left:128px; }
+  #brakeBtn{ right:24px; background:rgba(255,93,143,0.12); border-color:rgba(255,93,143,0.35); }
+  #gasBtn{ right:128px; background:rgba(62,230,196,0.12); border-color:rgba(62,230,196,0.35); }
+
+  /* ---------- Résultat ---------- */
+  #resultScreen{
+    position:absolute; inset:0;
+    background:rgba(20,10,6,0.92);
+    display:none;
+    flex-direction:column; align-items:center; justify-content:flex-start;
+    z-index:12;
+    gap:14px;
+    text-align:center;
+    padding:24px;
+    padding-top:max(24px, 6vh);
+    overflow-y:auto;
+    touch-action:pan-y;
+    -webkit-overflow-scrolling:touch;
+  }
+  #resultScreen h2{
+    font-family:'Baloo 2', system-ui, sans-serif;
+    font-size:2.4rem;
+    color:var(--candy-yellow);
+    margin:0;
+  }
+  .result-stat{
+    font-size:1rem;
+    color:var(--cream);
+  }
+  .result-stat b{ color:var(--candy-mint); }
+
+  @media (max-width:480px){
+    .touch-zone{ width:72px; height:72px; font-size:1.6rem; }
+    #rightBtn{ left:104px; }
+    #gasBtn{ right:104px; }
+  }
+
+  .pulse-btn{ animation:pulseGlow 1.8s ease-in-out infinite; }
+  @keyframes pulseGlow{
+    0%,100%{ box-shadow:0 6px 0 #c97f0e, 0 8px 16px rgba(0,0,0,0.35); }
+    50%{ box-shadow:0 6px 0 #c97f0e, 0 8px 28px rgba(255,210,63,0.55); }
+  }
+
+  /* ---------- Avertissement rotation (paysage requis) ---------- */
+  #rotateWarning{
+    position:fixed; inset:0;
+    z-index:999;
+    display:none;
+    flex-direction:column; align-items:center; justify-content:center;
+    gap:16px;
+    background:var(--choco-dark);
+    color:var(--cream);
+    text-align:center;
+    padding:24px;
+  }
+  #rotateWarning .icon{
+    font-size:3.5rem;
+    animation:rotateHint 1.6s ease-in-out infinite;
+  }
+  @keyframes rotateHint{
+    0%,100%{ transform:rotate(0deg); }
+    50%{ transform:rotate(-90deg); }
+  }
+  @media (orientation:portrait){
+    #rotateWarning{ display:flex; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<!-- Écran titre -->
+<div class="screen" id="titleScreen">
+  <div class="logo-wrap">
+    <h1 class="title">🍬 CANDY<br>GRAND PRIX<small>Course gourmande</small></h1>
+  </div>
+  <p class="tagline">File à fond sur une piste en chocolat fondu, slalome entre les sucettes géantes et grignote les bonbons bonus pour booster ton moteur.</p>
+
+  <div class="menu-card">
+    <div class="select-row">
+      <span class="label">Couleur du bolide</span>
+      <div class="swatches" id="colorPicker"></div>
+    </div>
+
+    <div class="track-row" id="trackPicker"></div>
+
+    <button class="play-btn pulse-btn" id="playBtn">▶ C'EST PARTI !</button>
+    <div class="hint-row">
+      <span>⌨️ Flèches ou ZQSD</span>
+      <span>📱 Boutons tactiles</span>
+    </div>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+  <div class="hud-top">
+    <div class="pill"><div class="v" id="lapVal">1/3</div><div class="l">Tour</div></div>
+    <div class="pill"><div class="v" id="timeVal">00:00.0</div><div class="l">Temps</div></div>
+    <div class="pill"><div class="v" id="posVal">1er</div><div class="l">Position</div></div>
+  </div>
+  <div id="speedo" class="pill"><div class="v" id="speedVal">0</div><div class="l">Bonbons/h</div></div>
+</div>
+
+<div class="countdown" id="countdown"></div>
+
+<!-- Contrôles tactiles -->
+<div id="touchControls">
+  <div class="touch-zone" id="leftBtn">◀</div>
+  <div class="touch-zone" id="rightBtn">▶</div>
+  <div class="touch-zone" id="brakeBtn">🛑</div>
+  <div class="touch-zone" id="gasBtn">🍭</div>
+</div>
+
+<!-- Résultat -->
+<div id="resultScreen">
+  <h2 id="resultTitle">🏆 Victoire sucrée !</h2>
+  <div class="result-stat">Temps total : <b id="finalTime">00:00.0</b></div>
+  <div class="result-stat">Position finale : <b id="finalPos">1er</b></div>
+  <div class="result-stat">Bonbons collectés : <b id="finalCandy">0</b></div>
+  <button class="play-btn" id="retryBtn">🔁 Rejouer</button>
+  <button class="play-btn" id="menuBtn" style="background:linear-gradient(180deg,#3ee6c4,#1fb89a); color:#073d33; box-shadow:0 6px 0 #157a64, 0 8px 16px rgba(0,0,0,0.35);">🏠 Menu</button>
+</div>
+
+<div id="rotateWarning">
+  <div class="icon">📱</div>
+  <p style="font-size:1.1rem; font-weight:700; max-width:280px;">Tourne ton téléphone pour jouer en mode paysage 🍭</p>
+</div>
+
+<div id="errorBox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,5,0.96); color:#fff; padding:20px; font-family:monospace; font-size:13px; overflow:auto; white-space:pre-wrap;"></div>
+
+<script>
+  window.addEventListener('error', function(e) {
+    var box = document.getElementById('errorBox');
+    box.style.display = 'block';
+    box.textContent = '⚠️ Erreur détectée :\n\n' + e.message + '\n\nFichier : ' + e.filename + '\nLigne : ' + e.lineno + '\n\n(Fais une capture d\'écran de ce message)';
+  });
+</script>
+
+<script src="game.js"></script>
+</body>
+</html>
